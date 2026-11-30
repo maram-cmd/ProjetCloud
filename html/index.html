@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Student Management System – ProjetCloud</title>
+  <style>
+    :root {
+      --primary: #0b5394;
+      --primary-dark: #083d6e;
+      --bg: #f3f6fa;
+      --card: #ffffff;
+      --text: #1f2933;
+      --muted: #6b7785;
+      --border: #e3e8ef;
+      --success-bg: #e8f5e9; --success: #1b5e20;
+      --error-bg: #fdecea;   --error: #b71c1c;
+      --danger: #c62828;
+      --radius: 10px;
+      --shadow: 0 1px 3px rgba(16, 24, 40, .08), 0 1px 2px rgba(16, 24, 40, .04);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+
+    /* Header */
+    header { background: var(--primary); color: #fff; padding: 1.4rem 1rem; }
+    .header-inner { max-width: 960px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    header h1 { margin: 0; font-size: 1.6rem; }
+    .status { display: inline-flex; align-items: center; gap: .45rem; background: rgba(255,255,255,.15); padding: .3rem .8rem; border-radius: 999px; font-size: .9rem; font-weight: 600; }
+    .status::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: #66bb6a; }
+
+    main { max-width: 960px; margin: 1.5rem auto; padding: 0 1rem; display: grid; gap: 1.25rem; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 1.25rem 1.4rem; }
+    .card h2 { margin: 0 0 .9rem; font-size: 1.1rem; }
+
+    /* Top row: statistic + form */
+    .top { display: grid; grid-template-columns: 220px 1fr; gap: 1.25rem; }
+    .stat-label { color: var(--muted); font-size: .9rem; margin: 0; }
+    .stat-value { font-size: 2.4rem; font-weight: 700; color: var(--primary); margin: .2rem 0 0; }
+
+    form { display: flex; gap: .6rem; flex-wrap: wrap; }
+    form input { flex: 1 1 220px; padding: .65rem .8rem; font-size: 1rem; border: 1px solid var(--border); border-radius: 8px; }
+    form input:focus { outline: 2px solid var(--primary); outline-offset: 1px; border-color: var(--primary); }
+    .hint { margin: .5rem 0 0; color: var(--muted); font-size: .85rem; }
+
+    button { font: inherit; cursor: pointer; border: none; border-radius: 8px; padding: .65rem 1.1rem; font-weight: 600; transition: background .15s; }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-dark); }
+    .btn-delete { background: transparent; color: var(--danger); border: 1px solid #f1c0c0; padding: .35rem .8rem; font-size: .9rem; }
+    .btn-delete:hover:not(:disabled) { background: var(--error-bg); }
+
+    /* Messages */
+    .message { padding: .75rem 1rem; border-radius: 8px; font-weight: 500; }
+    .message.success { background: var(--success-bg); color: var(--success); }
+    .message.error { background: var(--error-bg); color: var(--error); }
+    .message.loading { background: #eef4fb; color: var(--primary); }
+    .hidden { display: none !important; }
+
+    /* Table */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: .7rem .9rem; border-bottom: 1px solid var(--border); }
+    th { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: #f8fafc; }
+    td.id { width: 80px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    td.actions, th.actions { width: 110px; text-align: right; }
+    tbody tr:hover td { background: #f8fbff; }
+    .empty { text-align: center; color: var(--muted); padding: 1.5rem; }
+
+    /* Architecture */
+    .arch { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8rem; }
+    .arch div { border: 1px solid var(--border); border-radius: 8px; padding: .8rem; }
+    .arch strong { color: var(--primary); }
+    .arch p { margin: .3rem 0 0; font-size: .9rem; color: var(--muted); }
+    .flow { margin: .9rem 0 0; text-align: center; font-weight: 600; color: var(--primary); }
+    code { background: #f2f4f7; padding: .05rem .35rem; border-radius: 4px; font-size: .88em; }
+
+    footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 1rem 0 2rem; }
+
+    /* Responsive: stack everything on small screens */
+    @media (max-width: 680px) {
+      .top, .arch { grid-template-columns: 1fr; }
+      header h1 { font-size: 1.3rem; }
+      th, td { padding: .6rem; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <h1>Student Management System</h1>
+      <span class="status">projetcloud is running</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- Messages (success / error) -->
+    <div id="message" class="message hidden" role="status" aria-live="polite"></div>
+
+    <section class="top">
+      <div class="card">
+        <p class="stat-label">Total students</p>
+        <p class="stat-value" id="student-count">–</p>
+      </div>
+
+      <div class="card">
+        <h2>Add a student</h2>
+        <form id="add-form" novalidate>
+          <input id="student-name" name="name" type="text" placeholder="Student name, e.g. Alice Martin"
+                 maxlength="100" autocomplete="off" aria-label="Student name">
+          <button id="add-button" class="btn-primary" type="submit">Add Student</button>
+        </form>
+        <p class="hint">Required, 1 to 100 characters.</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Students</h2>
+      <div id="loading" class="message loading">Loading students…</div>
+      <div id="load-error" class="message error hidden"></div>
+      <div class="table-wrap">
+        <table id="students-table" class="hidden">
+          <thead>
+            <tr><th>ID</th><th>Name</th><th class="actions">Actions</th></tr>
+          </thead>
+          <tbody id="students-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Architecture</h2>
+      <div class="arch">
+        <div><strong>Nginx</strong> <code>web</code><p>Serves this page on port 8080 and forwards <code>/api/</code> requests to Flask.</p></div>
+        <div><strong>Flask</strong> <code>backend</code><p>REST API: validates input and runs SQL queries. Private network only.</p></div>
+        <div><strong>MariaDB</strong> <code>db</code><p>Stores students on a persistent Docker volume. Private network only.</p></div>
+      </div>
+      <p class="flow">Browser → Nginx → Flask → MariaDB</p>
+    </section>
+  </main>
+
+  <footer>projetcloud · Docker Compose university project</footer>
+
+  <script>
+    // ---------- References to page elements ----------
+    const messageBox = document.getElementById("message");
+    const loadingBox = document.getElementById("loading");
+    const loadErrorBox = document.getElementById("load-error");
+    const table = document.getElementById("students-table");
+    const tableBody = document.getElementById("students-body");
+    const countLabel = document.getElementById("student-count");
+    const form = document.getElementById("add-form");
+    const nameInput = document.getElementById("student-name");
+    const addButton = document.getElementById("add-button");
+
+    let messageTimer;
+
+    // ---------- Helpers ----------
+
+    // Show a green (success) or red (error) message; hide it after 5 s.
+    function showMessage(text, type) {
+      messageBox.textContent = text;
+      messageBox.className = "message " + type;
+      clearTimeout(messageTimer);
+      messageTimer = setTimeout(() => messageBox.classList.add("hidden"), 5000);
+    }
+
+    // Call the API and return the JSON. Throws an Error with the API message if the status is not OK.
+    async function callApi(url, options = {}) {
+      const response = await fetch(url, options);
+      let data = {};
+      try { data = await response.json(); } catch (e) { /* e.g. 502 page from Nginx */ }
+      if (!response.ok) {
+        throw new Error(data.error || "The server answered with HTTP " + response.status);
+      }
+      return data;
+    }
+
+    function updateCount() {
+      const rows = tableBody.querySelectorAll("tr[data-id]").length;
+      countLabel.textContent = rows;
+      if (rows === 0) {
+        tableBody.innerHTML = '<tr><td colspan="3" class="empty">No students yet. Add the first one above.</td></tr>';
+      } else {
+        const empty = tableBody.querySelector(".empty");
+        if (empty) empty.parentElement.remove();
+      }
+    }
+
+    // Build one table row. textContent is used so a name can never inject HTML.
+    function createRow(student) {
+      const row = document.createElement("tr");
+      row.dataset.id = student.id;
+
+      const idCell = document.createElement("td");
+      idCell.className = "id";
+      idCell.textContent = student.id;
+
+      const nameCell = document.createElement("td");
+      nameCell.textContent = student.name;
+
+      const actionCell = document.createElement("td");
+      actionCell.className = "actions";
+      const deleteButton = document.createElement("button");
+      deleteButton.className = "btn-delete";
+      deleteButton.type = "button";
+      deleteButton.textContent = "Delete";
+      deleteButton.addEventListener("click", () => deleteStudent(student, row, deleteButton));
+      actionCell.appendChild(deleteButton);
+
+      row.append(idCell, nameCell, actionCell);
+      return row;
+    }
+
+    // ---------- READ: GET /api/students ----------
+    async function loadStudents() {
+      loadingBox.classList.remove("hidden");
+      loadErrorBox.classList.add("hidden");
+      try {
+        const data = await callApi("/api/students");
+        tableBody.innerHTML = "";
+        for (const student of data.students) {
+          tableBody.appendChild(createRow(student));
+        }
+        table.classList.remove("hidden");
+        updateCount();
+      } catch (err) {
+        loadErrorBox.textContent = "Unable to load students: the API or the database is unavailable. (" + err.message + ")";
+        loadErrorBox.classList.remove("hidden");
+      } finally {
+        loadingBox.classList.add("hidden");
+      }
+    }
+
+    // ---------- CREATE: POST /api/students ----------
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();               // stop the browser from reloading the page
+      const name = nameInput.value.trim();
+      if (!name) {                          // quick check in the browser (Flask checks again)
+        showMessage("Please enter a student name.", "error");
+        nameInput.focus();
+        return;
+      }
+
+      addButton.disabled = true;
+      addButton.textContent = "Adding…";
+      try {
+        const student = await callApi("/api/students", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: name }),
+        });
+        tableBody.appendChild(createRow(student));   // add the new row without reloading
+        table.classList.remove("hidden");
+        updateCount();
+        form.reset();
+        showMessage('Student "' + student.name + '" added (ID ' + student.id + ').', "success");
+      } catch (err) {
+        showMessage("Could not add the student: " + err.message, "error");
+      } finally {
+        addButton.disabled = false;
+        addButton.textContent = "Add Student";
+        nameInput.focus();
+      }
+    });
+
+    // ---------- DELETE: DELETE /api/students/<id> ----------
+    async function deleteStudent(student, row, button) {
+      if (!confirm('Delete student "' + student.name + '" (ID ' + student.id + ')?')) {
+        return;                              // user clicked "Cancel"
+      }
+      button.disabled = true;
+      try {
+        await callApi("/api/students/" + encodeURIComponent(student.id), { method: "DELETE" });
+        row.remove();                        // remove the row without reloading
+        updateCount();
+        showMessage('Student "' + student.name + '" deleted.', "success");
+      } catch (err) {
+        button.disabled = false;
+        showMessage("Could not delete the student: " + err.message, "error");
+      }
+    }
+
+    loadStudents();
+  </script>
+</body>
+</html>

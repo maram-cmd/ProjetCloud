@@ -1,0 +1,90 @@
+services:
+  web:
+    image: nginx:1.27-alpine
+    container_name: projetcloud-web
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:80"          # the ONLY port published to the host
+    volumes:
+      - ./html:/usr/share/nginx/html:ro
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - frontend                         # reachable from the host (port mapping)
+      - backend                          # private network: reaches Flask by name "backend"
+    depends_on:
+      backend:
+        condition: service_healthy       # start only once Flask is healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  backend:
+    build: ./backend                     # image built from backend/Dockerfile
+    image: projetcloud-backend:latest
+    container_name: projetcloud-backend
+    restart: unless-stopped
+    # No "ports:" section -> Flask is NOT published on the host (only Nginx reaches it).
+    environment:
+      DB_HOST: db                        # Docker service name of MariaDB
+      DB_PORT: "3306"
+      DB_NAME: ${MARIADB_DATABASE}
+      DB_USER: ${MARIADB_USER}
+      DB_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password                      # same existing secret used by MariaDB
+    networks:
+      - backend
+    depends_on:
+      db:
+        condition: service_healthy       # start only once MariaDB is healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/api/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  db:
+    image: mariadb:11.4
+    container_name: projetcloud-db
+    restart: unless-stopped
+    # No "ports:" section -> MariaDB is NOT published on the host.
+    environment:
+      MARIADB_DATABASE: ${MARIADB_DATABASE}
+      MARIADB_USER: ${MARIADB_USER}
+      MARIADB_PASSWORD_FILE: /run/secrets/db_password
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/db_root_password
+    secrets:
+      - db_password
+      - db_root_password
+    volumes:
+      - mariadb_data:/var/lib/mysql      # persistent data
+      - ./db/init:/docker-entrypoint-initdb.d:ro   # runs only on first init
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+networks:
+  frontend:
+    driver: bridge
+  backend:
+    driver: bridge
+    internal: true                       # private: no access to/from outside
+
+volumes:
+  mariadb_data:
+    name: projetcloud_mariadb_data
+
+secrets:
+  db_password:
+    file: ./secrets/db_password.txt
+  db_root_password:
+    file: ./secrets/db_root_password.txt
