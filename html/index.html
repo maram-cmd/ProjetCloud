@@ -49,6 +49,11 @@
     .btn-primary:hover:not(:disabled) { background: var(--primary-dark); }
     .btn-delete { background: transparent; color: var(--danger); border: 1px solid #f1c0c0; padding: .35rem .8rem; font-size: .9rem; }
     .btn-delete:hover:not(:disabled) { background: var(--error-bg); }
+    .btn-secondary { background: transparent; color: var(--primary); border: 1px solid #c5d6ea; padding: .35rem .8rem; font-size: .9rem; }
+    .btn-secondary:hover:not(:disabled) { background: #eef4fb; }
+    .actions .btn-primary { padding: .35rem .8rem; font-size: .9rem; }
+    .actions button + button { margin-left: .4rem; }
+    .edit-input { width: 100%; padding: .35rem .5rem; font: inherit; border: 1px solid var(--primary); border-radius: 6px; }
 
     /* Messages */
     .message { padding: .75rem 1rem; border-radius: 8px; font-weight: 500; }
@@ -63,7 +68,7 @@
     th, td { text-align: left; padding: .7rem .9rem; border-bottom: 1px solid var(--border); }
     th { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: #f8fafc; }
     td.id { width: 80px; color: var(--muted); font-variant-numeric: tabular-nums; }
-    td.actions, th.actions { width: 110px; text-align: right; }
+    td.actions, th.actions { width: 190px; white-space: nowrap; text-align: right; }
     tbody tr:hover td { background: #f8fbff; }
     .empty { text-align: center; color: var(--muted); padding: 1.5rem; }
 
@@ -196,20 +201,57 @@
       idCell.className = "id";
       idCell.textContent = student.id;
 
-      const nameCell = document.createElement("td");
-      nameCell.textContent = student.name;
+      const nameCell = document.createElement("td");   // filled by showViewMode()
 
       const actionCell = document.createElement("td");
       actionCell.className = "actions";
-      const deleteButton = document.createElement("button");
-      deleteButton.className = "btn-delete";
-      deleteButton.type = "button";
-      deleteButton.textContent = "Delete";
-      deleteButton.addEventListener("click", () => deleteStudent(student, row, deleteButton));
-      actionCell.appendChild(deleteButton);
 
       row.append(idCell, nameCell, actionCell);
+      showViewMode(student, row);
       return row;
+    }
+
+    function makeButton(label, className, onClick) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = className;
+      button.textContent = label;
+      button.addEventListener("click", onClick);
+      return button;
+    }
+
+    // Normal row: the name as text + "Edit" and "Delete" buttons.
+    function showViewMode(student, row) {
+      const [, nameCell, actionCell] = row.children;
+      nameCell.textContent = student.name;
+      const editButton = makeButton("Edit", "btn-secondary", () => showEditMode(student, row));
+      const deleteButton = makeButton("Delete", "btn-delete", () => deleteStudent(student, row, deleteButton));
+      actionCell.replaceChildren(editButton, deleteButton);
+    }
+
+    // Edit row: the name becomes an input + "Save" and "Cancel" buttons.
+    function showEditMode(student, row) {
+      const [, nameCell, actionCell] = row.children;
+      const input = document.createElement("input");
+      input.className = "edit-input";
+      input.type = "text";
+      input.maxLength = 100;
+      input.value = student.name;
+      input.setAttribute("aria-label", "New name for student " + student.id);
+
+      const saveButton = makeButton("Save", "btn-primary", () => updateStudent(student, row, input, saveButton));
+      const cancelButton = makeButton("Cancel", "btn-secondary", () => showViewMode(student, row));
+
+      // Enter = save, Escape = cancel
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") saveButton.click();
+        if (event.key === "Escape") cancelButton.click();
+      });
+
+      nameCell.replaceChildren(input);
+      actionCell.replaceChildren(saveButton, cancelButton);
+      input.focus();
+      input.select();
     }
 
     // ---------- READ: GET /api/students ----------
@@ -263,6 +305,39 @@
         nameInput.focus();
       }
     });
+
+    // ---------- UPDATE: PUT /api/students/<id> ----------
+    async function updateStudent(student, row, input, button) {
+      const name = input.value.trim();
+      if (!name) {
+        showMessage("The name cannot be empty.", "error");
+        input.focus();
+        return;
+      }
+      if (name === student.name) {          // nothing changed: just leave edit mode
+        showViewMode(student, row);
+        return;
+      }
+
+      button.disabled = true;
+      input.disabled = true;
+      try {
+        const updated = await callApi("/api/students/" + encodeURIComponent(student.id), {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: name }),
+        });
+        const oldName = student.name;
+        student.name = updated.name;         // keep the object used by the buttons up to date
+        showViewMode(student, row);
+        showMessage('Student "' + oldName + '" renamed to "' + updated.name + '".', "success");
+      } catch (err) {
+        button.disabled = false;
+        input.disabled = false;
+        input.focus();
+        showMessage("Could not update the student: " + err.message, "error");
+      }
+    }
 
     // ---------- DELETE: DELETE /api/students/<id> ----------
     async function deleteStudent(student, row, button) {

@@ -4,6 +4,7 @@ Endpoints:
   GET    /api/health          -> checks that Flask is running
   GET    /api/students        -> returns the students stored in MariaDB as JSON
   POST   /api/students        -> creates a student   (JSON body: {"name": "..."})
+  PUT    /api/students/<id>   -> renames a student   (JSON body: {"name": "..."})
   DELETE /api/students/<id>   -> deletes the student with this id
 
 All database settings come from environment variables (set in compose.yaml).
@@ -47,6 +48,16 @@ def database_error(err):
     return jsonify(error="Database unavailable"), 503
 
 
+def read_json_body():
+    """Return (data, None) if the body is JSON, or (None, error_response) if not."""
+    if not request.is_json:
+        return None, (jsonify(error="The request body must be JSON."), 415)
+    data = request.get_json(silent=True)   # silent=True -> None instead of an exception
+    if data is None:
+        return None, (jsonify(error="The request body is not valid JSON."), 400)
+    return data, None
+
+
 def validate_name(data):
     """Return (clean_name, None) if valid, or (None, error_message) if not."""
     if not isinstance(data, dict) or "name" not in data:
@@ -85,12 +96,10 @@ def list_students():
 
 @app.post("/api/students")
 def create_student():
-    # 1. Read the JSON body (silent=True -> None instead of an exception if it is not JSON)
-    if not request.is_json:
-        return jsonify(error="The request body must be JSON."), 415
-    data = request.get_json(silent=True)
-    if data is None:
-        return jsonify(error="The request body is not valid JSON."), 400
+    # 1. Read the JSON body
+    data, error_response = read_json_body()
+    if error_response:
+        return error_response
 
     # 2. Validate on the server (never trust the browser)
     name, error = validate_name(data)
@@ -112,6 +121,37 @@ def create_student():
 
     # 4. 201 Created + the new student
     return jsonify(id=new_id, name=name), 201
+
+
+@app.put("/api/students/<int:student_id>")
+def update_student(student_id):
+    data, error_response = read_json_body()
+    if error_response:
+        return error_response
+
+    name, error = validate_name(data)
+    if error:
+        return jsonify(error=error), 400
+
+    try:
+        conn = get_db_connection()
+        try:
+            cursor = conn.cursor()
+            # Check existence first: with MariaDB, rowcount of an UPDATE is 0 both
+            # when the id does not exist AND when the new name equals the old one.
+            cursor.execute("SELECT id FROM students WHERE id = %s", (student_id,))
+            exists = cursor.fetchone() is not None
+            if exists:
+                cursor.execute("UPDATE students SET name = %s WHERE id = %s", (name, student_id))
+                conn.commit()
+        finally:
+            conn.close()
+    except mysql.connector.Error as err:
+        return database_error(err)
+
+    if not exists:
+        return jsonify(error=f"Student {student_id} does not exist."), 404
+    return jsonify(id=student_id, name=name), 200
 
 
 @app.delete("/api/students/<int:student_id>")

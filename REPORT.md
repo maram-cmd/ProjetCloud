@@ -12,6 +12,7 @@ All command outputs quoted below come from the actual run.
 > * **Part 1** (§1–§9): Nginx + MariaDB.
 > * **Part 2** (§10–§14): Flask backend and reverse proxy.
 > * **Part 3** (§15–§20): create and delete students.
+> * **Part 4** (§24–§28, after the reference sections): update (edit) students, automated tests, README and git.
 >
 > Each part records the configuration and test results *as they were at that stage*. Where a Part 1 description was later superseded, a short **"Updated"** note points to the current version. The project files themselves (`compose.yaml`, `nginx/default.conf`, `backend/`, `html/`) are always the reference for the final configuration.
 >
@@ -19,6 +20,8 @@ All command outputs quoted below come from the actual run.
 > * **§21** Deployment from scratch (including the secrets/volume warning)
 > * **§22** All environment variables
 > * **§23** How each result was verified (curl vs. browser)
+>
+> **Project renamed.** Parts 1–3 were carried out in `/home/lenovo/projetR`, with Compose project name `projetr`. The project now lives in `/home/lenovo/ProjetCloud` and every name uses `projetcloud` (containers `projetcloud-web/-backend/-db`, volume `projetcloud_mariadb_data`). The command outputs in §2–§20 are **kept exactly as recorded**, so they still show the old `projetr` names. The reference sections (§21, §22) and Part 4 use the current names. See §28.1 for what the rename means for the data volume.
 
 ---
 
@@ -674,13 +677,14 @@ docker compose up -d --wait
 | GET | `/api/health` | – | `200 {"status":"ok","service":"backend"}` | – |
 | GET | `/api/students` | – | `200 {"count":n,"students":[{"id":..,"name":..}]}` | `503` DB unavailable |
 | **POST** | `/api/students` | JSON `{"name":"Alice Martin"}` | `201 {"id":4,"name":"Alice Martin"}` | `400` invalid name / invalid JSON, `415` body not JSON, `413` body > 16 KB, `503` DB unavailable |
+| **PUT** *(Part 4)* | `/api/students/<id>` | JSON `{"name":"Alice Dupont"}` | `200 {"id":3,"name":"Alice Dupont"}` | `400` invalid name / invalid JSON, `415` body not JSON, `413` body > 16 KB, `404` student does not exist, `503` DB unavailable |
 | **DELETE** | `/api/students/<id>` | – | `200 {"id":5,"message":"Student 5 deleted."}` | `404` student does not exist, `503` DB unavailable |
 
 Status codes used:
 * **201 Created** is the standard answer when a new resource is created.
 * **400 Bad Request** means the client sent invalid data.
 * **404 Not Found** means there is no student with this id. A non-numeric id (`/api/students/abc`) also gives 404, because the route only accepts integers (`<int:student_id>`).
-* **405 Method Not Allowed** means the method isn't supported, e.g. `PUT`.
+* **405 Method Not Allowed** means the method isn't supported, e.g. `PATCH`. *(In Part 3 the example was `PUT`; since Part 4, `PUT` is supported. See §25.)*
 * **415 Unsupported Media Type** means the body is not JSON.
 * **503 Service Unavailable** means the database can't be reached.
 
@@ -775,6 +779,8 @@ def delete_student(student_id):
 * The JSON error handlers for 404, 405 and 413 keep the API consistent.
 
 ## 17. Frontend code explained (`html/index.html`)
+
+> **Updated (Part 4):** each row now also has an **Edit** button. See §26.
 
 ### 17.1 Layout and design
 
@@ -1071,7 +1077,7 @@ To close these gaps, take the remaining screenshots listed in §23.
 
 ```bash
 # 1. Go to the project folder
-cd projetR
+cd ProjetCloud
 
 # 2. Create the settings file from the template (non-secret values; edit WEB_PORT if 8080 is taken)
 cp .env.example .env
@@ -1099,8 +1105,8 @@ Explanation:
 | 2 | Compose reads `.env` automatically. It contains only names and ports, not passwords (§22). |
 | 3 | `secrets/` is `700`, so other host users cannot open it. The files are `644` so the `mysql` (UID 999) and `appuser` (UID 10001) users inside the containers can read them (§4.1). `tr -d '\n'` keeps the newline out of the password. **Create these files only once, before the first start** (§21.4). |
 | 4 | Parses `compose.yaml` and substitutes the `.env` values. Prints nothing and exits 0 if it is valid. |
-| 5 | `--build` builds `projetr-backend` from `backend/Dockerfile`. On the first start Compose creates the networks `projetr_frontend` and `projetr_backend`, the volume `projetr_mariadb_data`, and the containers in the order **db → backend → web**, each one waiting for the previous one to be healthy. `--wait` returns once all are healthy. On an empty volume MariaDB initializes `appdb`, creates `appuser` with the secret passwords, and runs `db/init/01-init.sql`. |
-| 6 | **Expected:** `projetr-db`, `projetr-backend`, `projetr-web` all `Up … (healthy)`. Only `projetr-web` shows `0.0.0.0:8080->80/tcp`. |
+| 5 | `--build` builds `projetcloud-backend` from `backend/Dockerfile`. On the first start Compose creates the networks `projetcloud_frontend` and `projetcloud_backend`, the volume `projetcloud_mariadb_data`, and the containers in the order **db → backend → web**, each one waiting for the previous one to be healthy. `--wait` returns once all are healthy. On an empty volume MariaDB initializes `appdb`, creates `appuser` with the secret passwords, and runs `db/init/01-init.sql`. |
+| 6 | **Expected:** `projetcloud-db`, `projetcloud-backend`, `projetcloud-web` all `Up … (healthy)`. Only `projetcloud-web` shows `0.0.0.0:8080->80/tcp`. |
 
 ### 21.3 Checking the application
 
@@ -1119,7 +1125,7 @@ curl -s -X POST -H 'Content-Type: application/json' \
      -d '{"name":"Test Student"}' http://localhost:8080/api/students     # expected: 201 {"id":2,"name":"Test Student"}
 
 # Confirm it is really stored in MariaDB
-docker exec projetr-db sh -c 'mariadb -u"$MARIADB_USER" -p"$(cat /run/secrets/db_password)" "$MARIADB_DATABASE" -e "SELECT id, name FROM students;"'
+docker exec projetcloud-db sh -c 'mariadb -u"$MARIADB_USER" -p"$(cat /run/secrets/db_password)" "$MARIADB_DATABASE" -e "SELECT id, name FROM students;"'
 
 # MariaDB (3306) and Flask (5000) must NOT be reachable from the host
 for p in 3306 5000; do timeout 3 bash -c "</dev/tcp/127.0.0.1/$p" 2>/dev/null && echo "$p OPEN (problem)" || echo "$p closed (correct)"; done
@@ -1134,7 +1140,7 @@ Then open **http://localhost:8080** in a browser to use the page.
 
 ### 21.4 ⚠️ Secrets and an existing volume: do not regenerate the password files
 
-MariaDB uses the secret files **only once**: when it initializes an **empty** data directory, i.e. the first time the volume `projetr_mariadb_data` is used. At that moment it stores the root and `appuser` passwords *inside the database files on the volume*. On every later start the volume is already initialized, so the entrypoint skips initialization and **ignores** `MARIADB_PASSWORD_FILE`, `MARIADB_ROOT_PASSWORD_FILE`, `MARIADB_DATABASE` and `MARIADB_USER`.
+MariaDB uses the secret files **only once**: when it initializes an **empty** data directory, i.e. the first time the volume `projetcloud_mariadb_data` is used. At that moment it stores the root and `appuser` passwords *inside the database files on the volume*. On every later start the volume is already initialized, so the entrypoint skips initialization and **ignores** `MARIADB_PASSWORD_FILE`, `MARIADB_ROOT_PASSWORD_FILE`, `MARIADB_DATABASE` and `MARIADB_USER`.
 
 The problem is that Flask reads `secrets/db_password.txt` **on every request**. If the secret files are regenerated (step 3 run again) while the existing volume is kept:
 
@@ -1154,7 +1160,7 @@ The same applies to `MARIADB_DATABASE` and `MARIADB_USER` in `.env`. Changing th
 ### 21.5 Updating the existing deployment (this machine)
 
 ```bash
-cd /home/lenovo/projetR
+cd /home/lenovo/ProjetCloud
 docker compose up -d --build --wait     # rebuilds backend if backend/ changed; recreates only changed services
 docker compose restart web              # only after editing nginx/default.conf (Nginx reads it at startup)
 ```
@@ -1168,7 +1174,7 @@ docker compose restart web              # only after editing nginx/default.conf 
 
 | Variable | Defined in | Used by | Value in this project | Default if not set | Purpose |
 |---|---|---|---|---|---|
-| `COMPOSE_PROJECT_NAME` | `.env` | Docker Compose | `projetr` | the project folder name, lowercased (`projetr`) | Project name. It groups the containers for `docker compose ps/down` and prefixes the networks Compose creates: `projetr_frontend`, `projetr_backend`. Container names (`container_name:`), the volume name (`name: projetr_mariadb_data`) and the backend image name (`image:`) are set explicitly, so they do not depend on it. |
+| `COMPOSE_PROJECT_NAME` | `.env` | Docker Compose | `projetcloud` | the project folder name, lowercased (`projetcloud`) | Project name. It groups the containers for `docker compose ps/down` and prefixes the networks Compose creates: `projetcloud_frontend`, `projetcloud_backend`. Container names (`container_name:`), the volume name (`name: projetcloud_mariadb_data`) and the backend image name (`image:`) are set explicitly, so they do not depend on it. |
 | `WEB_PORT` | `.env`, used as `${WEB_PORT:-8080}` in `compose.yaml` | `web` (`ports:`) | `8080` | `8080` (the `:-8080` in `compose.yaml`) | **Host** port published for Nginx, the only published port. The site is at `http://localhost:<WEB_PORT>`. The container port stays 80. |
 | `MARIADB_DATABASE` | `.env` | `db` (env), and `backend` through `DB_NAME` | `appdb` | none: Compose warns and substitutes an empty string | Database created at **first initialization** |
 | `MARIADB_USER` | `.env` | `db` (env), and `backend` through `DB_USER` | `appuser` | none (empty string) | Application user created at **first initialization**, with privileges on `appdb` only |
@@ -1209,8 +1215,8 @@ database=os.environ["DB_NAME"],
 | Flask/gunicorn listen address and port | `backend/Dockerfile` `CMD` | `0.0.0.0:5000`, 2 workers |
 | Maximum student name length | `app.py` `NAME_MAX_LENGTH` | 100 (matches `VARCHAR(100)`) |
 | Maximum request body size | `app.py` `MAX_CONTENT_LENGTH` | 16 KB |
-| Container names | `compose.yaml` `container_name:` | `projetr-web`, `projetr-backend`, `projetr-db` |
-| Volume name | `compose.yaml` `volumes: mariadb_data: name:` | `projetr_mariadb_data` |
+| Container names | `compose.yaml` `container_name:` | `projetcloud-web`, `projetcloud-backend`, `projetcloud-db` |
+| Volume name | `compose.yaml` `volumes: mariadb_data: name:` | `projetcloud_mariadb_data` |
 | Image tags | `compose.yaml`, `backend/Dockerfile` | `nginx:1.27-alpine`, `mariadb:11.4`, `python:3.12-slim` |
 
 ## 23. How each result was verified
@@ -1243,3 +1249,124 @@ Restart-policy note: all three containers have `restart: unless-stopped` (confir
 **Remaining gaps (non-browser):**
 * The crash-and-restart test was only performed on `projetr-web` (see the restart-policy note above).
 * The deployment-from-scratch sequence (§21) has not been run as a whole on an empty volume.
+
+---
+---
+
+# Part 4: Update students, automated tests, README and git
+
+> **Verification status:** the Part 4 code was written on 2026-11-30. At that time Docker Desktop was **not running**, and the WSL Python had no `pip`/`venv`. So **neither the stack nor the test suite has been run yet**. Only Python syntax was checked (`python3 -m py_compile`). Everything below labeled **expected** must be confirmed with the commands in §27 and §28.2, and the results recorded here.
+
+## 24. Objectives
+
+| # | Improvement | Files |
+|---|---|---|
+| 1 | Complete CRUD: **update** a student's name (`PUT /api/students/<id>`) | `backend/app.py` |
+| 2 | **Edit** button in the page, with inline editing | `html/index.html` |
+| 3 | Automated API tests that need no database | `backend/tests/test_app.py`, `backend/requirements-dev.txt`, `backend/pytest.ini` |
+| 4 | Short `README.md` quickstart | `README.md` |
+| 5 | Version control with git | `.git/`, `.gitignore` |
+| 6 | Old `projetr` names removed from the live configuration | `.env.example`, §21, §22 |
+
+`compose.yaml`, `nginx/default.conf`, `backend/Dockerfile` and `db/init/01-init.sql` did **not** change. Nginx already forwards every method under `/api/`. The Dockerfile copies only `app.py`, so the tests are not put into the production image.
+
+## 25. Backend: `PUT /api/students/<id>`
+
+```python
+@app.put("/api/students/<int:student_id>")
+def update_student(student_id):
+    data, error_response = read_json_body()      # 415 / 400, shared with POST
+    ...
+    name, error = validate_name(data)            # same rules as POST
+    ...
+    cursor.execute("SELECT id FROM students WHERE id = %s", (student_id,))
+    exists = cursor.fetchone() is not None
+    if exists:
+        cursor.execute("UPDATE students SET name = %s WHERE id = %s", (name, student_id))
+        conn.commit()
+```
+
+* **Same validation as POST.** The JSON reading moved into a small helper, `read_json_body()`, used by both POST and PUT, so the two endpoints cannot drift apart.
+* **Why a `SELECT` before the `UPDATE`?** By default MariaDB's `rowcount` for an `UPDATE` counts *changed* rows, not *matched* rows. Saving a name equal to the current one would give `rowcount = 0`, exactly like a missing id. If the code relied on `rowcount` the way `DELETE` does, that harmless request would wrongly return 404. Checking existence first avoids this.
+* **Parameterized queries** (`%s`) as everywhere else, so the name can never change the SQL.
+* PUT returns `200 {"id": .., "name": ..}` with the cleaned name (spaces trimmed), so the page shows exactly what was stored.
+
+## 26. Frontend: Edit button
+
+Each row now has **Edit** and **Delete**:
+
+1. **Edit** replaces the name with a text box (pre-filled and selected) and shows **Save** and **Cancel**.
+2. **Save** (or **Enter**) sends `PUT /api/students/<id>`. On success the row shows the new name and a green message reports the change: `Student "A" renamed to "B".` On error the row stays in edit mode and a red message shows the API's error.
+3. **Cancel** (or **Escape**) restores the row without sending anything.
+4. An empty name is refused in the browser. An unchanged name exits edit mode without a request. Flask validates again in any case.
+
+As before, names are inserted with `textContent` / `input.value`, never `innerHTML`, so a name cannot inject HTML. The helpers `showViewMode()` and `showEditMode()` rebuild the name and action cells, so the Delete button now shares that code.
+
+## 27. Automated tests (`backend/tests/test_app.py`)
+
+The tests use Flask's test client and replace `get_db_connection()` with a fake (`unittest.mock`). They need **no Docker and no MariaDB**, and they check:
+
+| Area | What is checked |
+|---|---|
+| `validate_name` | valid names, trimming, 100-character limit, missing / non-text / empty / too long |
+| GET | JSON shape, connection closed, `503` with a **generic** message when the DB is down |
+| POST | `201`, the exact parameterized `INSERT`, commit + close, SQL-injection text stored as plain data, `400`, `415`, `413`, `503` |
+| PUT | `200`, the exact `UPDATE`, unchanged name still `200` (the case from §25), `404` without commit, `400`, `415`, `503` |
+| DELETE | `200`, `404`, `503` |
+| Routing | non-numeric id → JSON `404`, wrong method → JSON `405` |
+
+**How to run them.** They have **not been run yet** (see the status note at the top of Part 4). Either option works:
+
+```bash
+# Option A: inside the same Python image as the backend (needs Docker Desktop running)
+docker run --rm -v "$PWD/backend:/src" -w /src python:3.12-slim \
+  sh -c "pip install -q -r requirements-dev.txt && python -m pytest -v"
+
+# Option B: locally (on Ubuntu/WSL first: sudo apt install python3-venv)
+cd backend
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+pytest -v
+```
+
+**Expected:** all tests pass (`… passed`). Paste the actual summary line here once run.
+
+## 28. Deployment notes and checks for Part 4
+
+### 28.1 ⚠️ The rename and the data volume
+
+`compose.yaml` now names the volume `projetcloud_mariadb_data`. Parts 1–3 stored their data in **`projetr_mariadb_data`**. On the first `docker compose up` with the new name, Docker creates a **new, empty** volume. MariaDB then initializes it from the current `secrets/` files and `01-init.sql`, so the list starts with only `Initial seed row`. **The old students are not lost**: they are still in `projetr_mariadb_data` (`docker volume ls`). If you need them, point the volume name back to `projetr_mariadb_data` in `compose.yaml` **and use the secret files from that time** (§21.4). Do not delete either volume.
+
+### 28.2 Checks to run (expected results)
+
+```bash
+docker compose up -d --build --wait        # rebuilds the backend with the PUT route
+
+# Rename student 1
+curl -s -X PUT -H 'Content-Type: application/json' \
+     -d '{"name":"  Renamed Student "}' http://localhost:8080/api/students/1
+# expected: 200 {"id":1,"name":"Renamed Student"}
+
+# Same name again: must still be 200 (not 404)
+curl -s -o /dev/null -w "%{http_code}\n" -X PUT -H 'Content-Type: application/json' \
+     -d '{"name":"Renamed Student"}' http://localhost:8080/api/students/1          # expected: 200
+
+# Unknown id / invalid name / not JSON
+curl -s -X PUT -H 'Content-Type: application/json' -d '{"name":"X"}' http://localhost:8080/api/students/99999   # expected: 404
+curl -s -X PUT -H 'Content-Type: application/json' -d '{"name":""}'  http://localhost:8080/api/students/1       # expected: 400
+curl -s -X PUT -d 'name=X' http://localhost:8080/api/students/1                                               # expected: 415
+
+# Stored in MariaDB?
+docker exec projetcloud-db sh -c 'mariadb -u"$MARIADB_USER" -p"$(cat /run/secrets/db_password)" "$MARIADB_DATABASE" -e "SELECT id, name FROM students;"'
+```
+
+**Browser checks (not yet done):** Edit → change name → Save; Edit → Escape (no request in the Nginx log); Save with an empty name (red message); the green "renamed" message. Screenshots of these complete the list in §23.
+
+### 28.3 Git
+
+The project is now a git repository (branch `main`):
+
+1. `Initial commit`: the project exactly as it was at the end of Part 3.
+2. The Part 4 changes in a second commit.
+
+`.gitignore` excludes `.env`, `secrets/`, and Python artifacts (`.venv/`, `__pycache__/`, `.pytest_cache/`). **The passwords are not in the repository.** `git log --stat` shows what each commit changed.
