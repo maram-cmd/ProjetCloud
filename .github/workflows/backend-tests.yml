@@ -51,3 +51,38 @@ jobs:
         run: |
           bandit -r backend/ -x backend/tests/ -ll
 
+
+  container-security:
+    name: Scan Docker Images with Trivy
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Build backend image
+        run: docker build -t projetcloud-backend:latest ./backend
+
+      - name: Scan Nginx image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: nginx:1.27-alpine
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+      - name: Scan backend image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: projetcloud-backend:latest
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+      - name: Scan MariaDB image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: mariadb:11.4
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: '1'
