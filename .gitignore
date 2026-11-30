@@ -5,3 +5,5 @@ secrets/
 .venv/
 __pycache__/
 .pytest_cache/
+# Test reports
+backend/pytest-report.html
